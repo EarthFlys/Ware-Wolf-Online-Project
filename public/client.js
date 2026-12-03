@@ -1,26 +1,40 @@
 const SERVER_URL = location.hostname === 'localhost'
   ? 'http://localhost:3000'
-  : 'https://ware-wolf-online-project.onrender.com'; // ← ใส่ลิงก์ Render ของคุณ
-const socket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
+  : 'https://ware-wolf-online-project.onrender.com'; // ← Render Links
+const onLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+const socket = onLocal ? io() : io(SERVER_URL, { transports: ['websocket', 'polling'] });
+
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ================== ข้อมูลบทบาท ==================
 const ROLES = {
-  werewolf: { name: 'มนุษย์หมาป่า', emoji: '🐺', team: 'wolf', desc: 'ทุกคืนตื่นมาร่วมกับหมาป่าตัวอื่นเพื่อเลือกเหยื่อ 1 คน กลางวันต้องแนบเนียนเป็นชาวบ้าน' },
-  villager: { name: 'ชาวบ้าน', emoji: '👨‍🌾', team: 'village', desc: 'ไม่มีพลังพิเศษ แต่มีพลังโหวต! สังเกตพิรุธและช่วยกันหาตัวหมาป่า' },
-  seer:     { name: 'ผู้หยั่งรู้', emoji: '🔮', team: 'village', desc: 'ทุกคืนเลือกส่องผู้เล่น 1 คน เพื่อรู้ว่าเขาเป็นหมาป่าหรือไม่' },
-  doctor:   { name: 'หมอ', emoji: '💉', team: 'village', desc: 'ทุกคืนเลือกปกป้องผู้เล่น 1 คน (เลือกตัวเองได้) จากการถูกหมาป่าฆ่า ห้ามปกป้องคนเดิม 2 คืนติดกัน' },
-  hunter:   { name: 'นายพราน', emoji: '🏹', team: 'village', desc: 'เมื่อคุณตาย (ถูกฆ่าหรือถูกโหวต) คุณยิงผู้เล่นอีก 1 คนให้ตายตามไปได้' },
-  witch:    { name: 'แม่มด', emoji: '🧙‍♀️', team: 'village', desc: 'มียาชุบชีวิต 1 ขวด (ช่วยเหยื่อของหมาป่า) และยาพิษ 1 ขวด (ฆ่าใครก็ได้) ใช้ได้อย่างละครั้งต่อเกม' },
+  werewolf: { name: 'มนุษย์หมาป่า', en: 'WEREWOLF', emoji: '🐺', icon: '✸', sym: '☾', order: 1, team: 'wolf',
+    desc: 'ทุกคืนตื่นมาร่วมกับหมาป่าตัวอื่นเพื่อเลือกเหยื่อ 1 คน กลางวันต้องแนบเนียนเป็นชาวบ้าน',
+    abilities: [['กลางคืน', 'ร่วมกับฝูงเลือกเหยื่อ 1 คนเพื่อสังหาร'], ['กลางวัน', 'แฝงตัวเป็นชาวบ้าน อย่าให้ใครจับได้']] },
+  villager: { name: 'ชาวบ้าน', en: 'VILLAGER', emoji: '👨‍🌾', icon: '✦', sym: '⌂', order: 0, team: 'village',
+    desc: 'ไม่มีพลังพิเศษ แต่มีพลังโหวต! สังเกตพิรุธและช่วยกันหาตัวหมาป่า',
+    abilities: [['กลางวัน', 'ไม่มีพลังพิเศษ แต่เสียงโหวตของคุณคืออาวุธ']] },
+  seer: { name: 'ผู้หยั่งรู้', en: 'SEER', emoji: '🔮', icon: '✦', sym: '◉', order: 2, team: 'village',
+    desc: 'ทุกคืนเลือกส่องผู้เล่น 1 คน เพื่อรู้ว่าเขาเป็นหมาป่าหรือไม่',
+    abilities: [['กลางคืน', 'ส่องผู้เล่น 1 คน เพื่อรู้ว่าเป็นหมาป่าหรือไม่']] },
+  doctor: { name: 'หมอ', en: 'DOCTOR', emoji: '💉', icon: '✦', sym: '✚', order: 3, team: 'village',
+    desc: 'ทุกคืนเลือกปกป้องผู้เล่น 1 คน (เลือกตัวเองได้) จากการถูกหมาป่าฆ่า ห้ามปกป้องคนเดิม 2 คืนติดกัน',
+    abilities: [['กลางคืน', 'ปกป้อง 1 คนจากเขี้ยวหมาป่า'], ['ข้อห้าม', 'ห้ามปกป้องคนเดิม 2 คืนติด']] },
+  hunter: { name: 'นายพราน', en: 'HUNTER', emoji: '🏹', icon: '✦', sym: '➶', order: 0, team: 'village',
+    desc: 'เมื่อคุณตาย (ถูกฆ่าหรือถูกโหวต) คุณยิงผู้เล่นอีก 1 คนให้ตายตามไปได้',
+    abilities: [['เมื่อตาย', 'ยิงผู้เล่น 1 คนให้ตายตามไปด้วย']] },
+  witch: { name: 'แม่มด', en: 'WITCH', emoji: '🧙‍♀️', icon: '✦', sym: '⚗', order: 4, team: 'village',
+    desc: 'มียาชุบชีวิต 1 ขวด (ช่วยเหยื่อของหมาป่า) และยาพิษ 1 ขวด (ฆ่าใครก็ได้) ใช้ได้อย่างละครั้งต่อเกม',
+    abilities: [['ยาชุบชีวิต', 'ช่วยเหยื่อของหมาป่าได้ 1 ครั้ง'], ['ยาพิษ', 'สังหารใครก็ได้ 1 ครั้ง']] },
 };
 const TEAMS = {
   wolf: { name: 'ฝ่ายหมาป่า', goal: 'กำจัดชาวบ้านจนจำนวนหมาป่าเท่ากับหรือมากกว่าฝ่ายชาวบ้าน' },
   village: { name: 'ฝ่ายชาวบ้าน', goal: 'หาตัวหมาป่าและโหวตกำจัดให้หมด' },
 };
 const PHASES = {
-  roleReveal: '🃏 เปิดไพ่บทบาท', wolves: '🌙 กลางคืน — หมาป่าออกล่า', seer: '🌙 กลางคืน — ผู้หยั่งรู้ตื่น',
+  roleReveal: '🃏 เปิดไพ่บทบาท', wolves: '🌙 กลาง  คืน — หมาป่าออกล่า', seer: '🌙 กลางคืน — ผู้หยั่งรู้ตื่น',
   doctor: '🌙 กลางคืน — หมอตื่น', witch: '🌙 กลางคืน — แม่มดตื่น', morning: '☀️ รุ่งเช้า',
   discussion: '💬 ช่วงพูดคุย', vote: '🗳️ โหวตขับไล่', voteResult: '⚖️ ผลโหวต',
   hunter: '🏹 นายพรานเหนี่ยวไก', hunterResult: '💥 เสียงปืน!', gameover: '🏁 จบเกม',
@@ -42,10 +56,19 @@ const nameOf = (id) => S?.players.find((p) => p.id === id)?.name || '?';
 const crew = (color, cls = '') => `<div class="crew ${cls}" style="--c:${color}"><i class="visor"></i><i class="pack"></i></div>`;
 function roleCard(key, cls = '') {
   const r = ROLES[key];
-  return `<div class="role-card r-${key} ${cls}">
-    <div class="rc-team">${TEAMS[r.team].name}</div>
-    <div class="rc-art"><span>${r.emoji}</span><img src="cards/${key}.png" alt="" onerror="this.remove()"></div>
-    <div class="rc-name">${r.name}</div></div>`;
+  return `<div class="role-card r-${key} ${cls}"><div class="rc-inner">
+    <div class="rc-art"><span class="rc-emoji">${r.emoji}</span><img src="cards/${key}.png" alt="" onerror="this.remove()"></div>
+    <div class="rc-ribbon" title="ลำดับการตื่นตอนกลางคืน">
+      <div class="rc-flag"><span>${r.icon}</span><b>${r.order}</b></div>
+      <div class="rc-vname">${r.en}</div>
+    </div>
+    <div class="rc-order">${r.sym}</div>
+    <div class="rc-text">
+      <div class="rc-title">${r.name}</div>
+      <div class="rc-desc">${r.abilities.map(([k, v]) => `<p><b>${k}:</b> ${v}</p>`).join('')}</div>
+      <div class="rc-foot">${TEAMS[r.team].name}</div>
+    </div>
+  </div></div>`;
 }
 function showScreen(id) { document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id)); }
 function hideOverlays() { ['roleOverlay', 'announceOverlay', 'gameOverOverlay'].forEach((id) => $(id).classList.add('hidden')); }
@@ -402,3 +425,16 @@ function addChat(m) {
   appendChat(d);
 }
 function sysChat(text) { const d = document.createElement('div'); d.className = 'msg sys'; d.textContent = text; appendChat(d); }
+// ================== ฉากหลัง: หิ่งห้อย + รูปพื้นหลังจริง (ถ้ามี) ==================
+(function decorateScene() {
+  const ff = $('fireflies');
+  for (let i = 0; i < 18; i++) {
+    const f = document.createElement('i');
+    f.style.cssText = `left:${Math.random() * 100}%;top:${45 + Math.random() * 50}%;--d:${4 + Math.random() * 6}s;` +
+      `--dx:${(Math.random() - .5) * 120}px;--dy:${(Math.random() - .5) * 80}px;animation-delay:${-Math.random() * 8}s`;
+    ff.appendChild(f);
+  }
+  const img = new Image();
+  img.onload = () => $('scene').classList.add('photo');
+  img.src = 'img/bg.jpg';
+})();
