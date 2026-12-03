@@ -1,12 +1,11 @@
-const SERVER_URL = location.hostname === 'localhost'
-  ? 'http://localhost:3000'
-  : 'https://ware-wolf-online-project.onrender.com'; // ← Render Links
+// ================== เชื่อมต่อเซิร์ฟเวอร์ ==================
+const SERVER_URL = 'https://ware-wolf-online-project.onrender.com';
 const onLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const socket = onLocal ? io() : io(SERVER_URL, { transports: ['websocket', 'polling'] });
 
-
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const snd = (name, ...args) => window.Sound && Sound.play(name, ...args);
 
 // ================== ข้อมูลบทบาท ==================
 const ROLES = {
@@ -30,26 +29,29 @@ const ROLES = {
     abilities: [['ยาชุบชีวิต', 'ช่วยเหยื่อของหมาป่าได้ 1 ครั้ง'], ['ยาพิษ', 'สังหารใครก็ได้ 1 ครั้ง']] },
 };
 const TEAMS = {
-  wolf: { name: 'ฝ่ายหมาป่า', goal: 'กำจัดชาวบ้านจนจำนวนหมาป่าเท่ากับหรือมากกว่าฝ่ายชาวบ้าน' },
-  village: { name: 'ฝ่ายชาวบ้าน', goal: 'หาตัวหมาป่าและโหวตกำจัดให้หมด' },
+  wolf: { name: 'ฝ่ายหมาป่า', icon: '🐺', goal: 'กำจัดชาวบ้านจนจำนวนหมาป่าเท่ากับหรือมากกว่าฝ่ายชาวบ้าน' },
+  village: { name: 'ฝ่ายชาวบ้าน', icon: '🏡', goal: 'หาตัวหมาป่าและโหวตกำจัดให้หมด' },
 };
 const PHASES = {
-  roleReveal: '🃏 เปิดไพ่บทบาท', wolves: '🌙 กลาง  คืน — หมาป่าออกล่า', seer: '🌙 กลางคืน — ผู้หยั่งรู้ตื่น',
-  doctor: '🌙 กลางคืน — หมอตื่น', witch: '🌙 กลางคืน — แม่มดตื่น', morning: '☀️ รุ่งเช้า',
-  discussion: '💬 ช่วงพูดคุย', vote: '🗳️ โหวตขับไล่', voteResult: '⚖️ ผลโหวต',
-  hunter: '🏹 นายพรานเหนี่ยวไก', hunterResult: '💥 เสียงปืน!', gameover: '🏁 จบเกม',
+  roleReveal: ['🃏', 'เปิดไพ่บทบาท'], wolves: ['🐺', 'หมาป่าออกล่า'], seer: ['🔮', 'ผู้หยั่งรู้ตื่น'],
+  doctor: ['💉', 'หมอออกตรวจ'], witch: ['🧪', 'แม่มดปรุงยา'], morning: ['🌅', 'รุ่งเช้า'],
+  discussion: ['💬', 'ช่วงพูดคุย'], vote: ['🗳️', 'โหวตขับไล่'], voteResult: ['⚖️', 'ผลโหวต'],
+  hunter: ['🏹', 'นายพรานเหนี่ยวไก'], hunterResult: ['💥', 'เสียงปืน!'], gameover: ['🏁', 'จบเกม'],
 };
 const NIGHT = ['roleReveal', 'wolves', 'seer', 'doctor', 'witch'];
+const TICK_PHASES = ['wolves', 'seer', 'doctor', 'witch', 'discussion', 'vote', 'hunter'];
+const wideMQ = matchMedia('(min-width: 1000px)');
 
 // ================== State ==================
 let S = null, endsAtLocal = 0, phaseTotal = 1, lastKey = '', pending = null, poisonMode = false, typeTimer = null;
+let lastSec = -1, turnKey = '', unread = 0, chatOpen = false;
 
-// sessionStorage = แยกผู้เล่นต่อแท็บ (เทสหลายแท็บในเครื่องเดียวได้) และรีเฟรชแล้วกลับเข้าห้องเดิม
 let pid = sessionStorage.getItem('ww_pid');
 if (!pid) { pid = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('ww_pid', pid); }
 $('nameInput').value = localStorage.getItem('ww_name') || '';
 const urlRoom = new URLSearchParams(location.search).get('room');
 if (urlRoom) $('codeInput').value = urlRoom.toUpperCase();
+Sound.setMode('lobby');
 
 // ================== Helpers ==================
 const nameOf = (id) => S?.players.find((p) => p.id === id)?.name || '?';
@@ -58,10 +60,7 @@ function roleCard(key, cls = '') {
   const r = ROLES[key];
   return `<div class="role-card r-${key} ${cls}"><div class="rc-inner">
     <div class="rc-art"><span class="rc-emoji">${r.emoji}</span><img src="cards/${key}.png" alt="" onerror="this.remove()"></div>
-    <div class="rc-ribbon" title="ลำดับการตื่นตอนกลางคืน">
-      <div class="rc-flag"><span>${r.icon}</span><b>${r.order}</b></div>
-      <div class="rc-vname">${r.en}</div>
-    </div>
+    <div class="rc-ribbon"><div class="rc-flag"><span>${r.icon}</span><b>${r.order}</b></div><div class="rc-vname">${r.en}</div></div>
     <div class="rc-order">${r.sym}</div>
     <div class="rc-text">
       <div class="rc-title">${r.name}</div>
@@ -116,8 +115,8 @@ $('copyBtn').onclick = () => {
 };
 function leave() {
   socket.emit('leave'); sessionStorage.removeItem('ww_room');
-  S = null; lastKey = ''; hideOverlays(); $('chatLog').innerHTML = '';
-  document.body.className = 'day'; showScreen('home');
+  S = null; lastKey = ''; hideOverlays(); $('chatLog').innerHTML = ''; setChat(false);
+  document.body.className = 'day'; showScreen('home'); Sound.setMode('lobby');
 }
 
 socket.on('connect', () => {
@@ -129,18 +128,33 @@ socket.on('toast', toast);
 socket.on('chat', addChat);
 
 // ================== Render ==================
+function musicFor() {
+  if (!S || S.state === 'lobby') return 'lobby';
+  switch (S.phase) {
+    case 'roleReveal': case 'seer': case 'doctor': case 'witch': return 'night';
+    case 'wolves': return 'wolves';
+    case 'morning': return S.announce?.dead?.length ? null : 'day';
+    case 'discussion': return 'discussion';
+    case 'vote': case 'hunter': return 'vote';
+    default: return null;
+  }
+}
+
 function render() {
   if (!S) return;
   if (S.state === 'lobby') {
     if (lastKey) { hideOverlays(); lastKey = ''; sysChat('🔄 กลับสู่ล็อบบี้'); }
     document.body.className = 'day';
+    Sound.setMode('lobby');
     showScreen('lobby'); renderLobby(); return;
   }
   showScreen('game');
   const key = S.phase + '|' + S.day;
   if (key !== lastKey) { lastKey = key; phaseTotal = Math.max(S.remaining, 1); onPhaseChange(); }
-  document.body.className = NIGHT.includes(S.phase) ? 'night' : 'day';
-  renderTop(); renderInstruction(); renderGrid(); renderPrivate(); renderChatHead();
+  document.body.className = (NIGHT.includes(S.phase) ? 'night' : 'day') + ' p-' + S.phase;
+  Sound.setMode(musicFor());
+  renderTop(); renderInstruction(); renderGrid(); renderPrivate(); renderChatHead(); renderTurn();
+  $('chatFab').classList.toggle('hot', S.phase === 'discussion' && !chatOpen);
 }
 
 function renderLobby() {
@@ -156,56 +170,92 @@ function renderLobby() {
 }
 
 function onPhaseChange() {
-  pending = null; poisonMode = false;
+  pending = null; poisonMode = false; lastSec = -1;
   $('announceOverlay').classList.add('hidden');
   $('gameOverOverlay').classList.add('hidden');
   if (S.phase !== 'roleReveal') $('roleOverlay').classList.add('hidden');
+  const a = S.announce;
   switch (S.phase) {
     case 'roleReveal': $('chatLog').innerHTML = ''; sysChat('🎲 เกมเริ่มแล้ว! สุ่มบทบาท...'); showRole(true); break;
-    case 'wolves': sysChat(`🌙 ค่ำคืนที่ ${S.day} มาเยือน...`); break;
-    case 'morning': case 'voteResult': case 'hunterResult': showAnnounce(); break;
+    case 'wolves': sysChat(`🌙 ค่ำคืนที่ ${S.day} มาเยือน...`); snd('howl'); break;
+    case 'morning': showAnnounce(); snd(a?.dead?.length ? 'death' : 'sunrise'); break;
     case 'discussion': sysChat(`☀️ วันที่ ${S.day} — เริ่มพูดคุย!`); break;
     case 'vote': sysChat('🗳️ เริ่มโหวต!'); break;
-    case 'gameover': showGameOver(); break;
+    case 'voteResult':
+      showAnnounce();
+      if (a?.dead?.length) { snd('eject'); if (a.dead[0].role === 'werewolf') setTimeout(() => snd('growl'), 2500); }
+      else snd('safe');
+      break;
+    case 'hunterResult': showAnnounce(); snd('gun'); break;
+    case 'gameover': showGameOver(); snd(S.winner === 'wolf' ? 'wolfWin' : 'win'); break;
   }
 }
 
 function renderTop() {
-  $('phaseTitle').textContent = PHASES[S.phase] || '';
+  const [icon, title] = PHASES[S.phase] || ['', ''];
+  $('phaseIcon').textContent = icon;
+  $('phaseTitle').textContent = title;
   const aliveCount = S.players.filter((p) => p.alive).length;
-  const dayTxt = S.day ? (NIGHT.includes(S.phase) ? `คืนที่ ${S.day}` : `วันที่ ${S.day}`) : 'เตรียมตัว';
+  const dayTxt = S.day ? (NIGHT.includes(S.phase) ? `🌙 คืนที่ ${S.day}` : `☀️ วันที่ ${S.day}`) : 'เตรียมตัว';
   $('dayLabel').textContent = `${dayTxt} • รอดชีวิต ${aliveCount}/${S.players.length} คน`;
 }
 
 setInterval(() => {
   if (!S || S.state !== 'playing') { $('timerText').textContent = '-'; $('timerFill').style.width = '0%'; return; }
-  const rem = Math.max(0, endsAtLocal - Date.now());
-  $('timerText').textContent = Math.ceil(rem / 1000);
+  const rem = Math.max(0, endsAtLocal - Date.now()), sec = Math.ceil(rem / 1000);
+  $('timerText').textContent = sec;
   $('timerFill').style.width = Math.min(100, (rem / phaseTotal) * 100) + '%';
-  $('timerBox').classList.toggle('low', rem < 5000);
+  $('timerBox').classList.toggle('low', rem < 5000 && TICK_PHASES.includes(S.phase));
+  if (sec !== lastSec) {
+    if (sec > 0 && sec <= 5 && TICK_PHASES.includes(S.phase)) snd('tick');
+    lastSec = sec;
+  }
 }, 200);
+
+// ================== ถึงตาคุณ ==================
+function needsAction() {
+  if (!S || S.state !== 'playing') return false;
+  const me = S.me, r = me.role, P = S.private || {};
+  if (S.phase === 'hunter') return S.currentHunter === me.id;
+  if (!me.alive) return false;
+  switch (S.phase) {
+    case 'wolves': return r === 'werewolf' && !(P.wolfVotes || {})[me.id];
+    case 'seer': return r === 'seer' && !P.acted;
+    case 'doctor': return r === 'doctor' && !P.doctorTarget;
+    case 'witch': return r === 'witch' && !P.witchDone;
+    case 'vote': return P.myVote == null;
+  }
+  return false;
+}
+function renderTurn() {
+  const need = needsAction();
+  $('turnBanner').classList.toggle('hidden', !need);
+  const k = S.phase + '|' + S.day;
+  if (need && turnKey !== k) { turnKey = k; snd('turn'); navigator.vibrate?.(200); }
+}
 
 // ================== คำแนะนำ + ปุ่ม ==================
 function renderInstruction() {
   const me = S.me, r = me.role, P = S.private || {}, ph = S.phase, alive = me.alive;
   const meReady = S.players.find((p) => p.id === me.id)?.ready;
-  let t = ''; let btns = [];
+  let t = '', btns = [], sleep = false;
+  const zz = (txt) => { sleep = true; return txt; };
 
   switch (ph) {
     case 'roleReveal': t = '🃏 จำบทบาทของคุณไว้ให้ดี... ค่ำคืนแรกกำลังมาเยือน'; break;
     case 'wolves':
       t = alive && r === 'werewolf'
         ? '🐺 <b>เลือกเหยื่อ</b>ที่จะฆ่าคืนนี้ — หมาป่าทุกตัวควรเลือกคนเดียวกัน (ถ้าไม่ตรงกัน ระบบจะเลือกคนที่ได้เสียงมากที่สุด) คุยกันในแชทหมาป่าได้'
-        : '😴 ทุกคนหลับตา... มีเสียงหอนดังมาจากชายป่า 🐺'; break;
+        : zz('ทุกคนหลับตา... มีเสียงหอนดังมาจากชายป่า 🐺'); break;
     case 'seer':
       if (alive && r === 'seer') {
         const res = (P.seerResults || []).find((x) => x.day === S.day);
         t = res ? `🔮 ลูกแก้วเผยว่า... <b>${esc(res.name)}</b> ${res.isWolf ? '<span class="bad">เป็นหมาป่า! 🐺</span>' : '<span class="good">ไม่ใช่หมาป่า ✅</span>'}`
-                : '🔮 เลือกผู้เล่น 1 คนที่ต้องการส่องดูตัวตน';
-      } else t = '😴 ผู้หยั่งรู้กำลังเพ่งลูกแก้ว...'; break;
+                : '🔮 <b>เลือกผู้เล่น 1 คน</b>ที่ต้องการส่องดูตัวตน';
+      } else t = zz('ผู้หยั่งรู้กำลังเพ่งลูกแก้ว...'); break;
     case 'doctor':
-      if (alive && r === 'doctor') t = P.doctorTarget ? `🛡️ คืนนี้คุณปกป้อง <b>${esc(nameOf(P.doctorTarget))}</b>` : '💉 เลือกผู้เล่น 1 คนที่จะปกป้องคืนนี้ (เลือกตัวเองได้ แต่ห้ามซ้ำคนเดิมจากคืนก่อน)';
-      else t = '😴 หมอกำลังออกตรวจหมู่บ้าน...'; break;
+      if (alive && r === 'doctor') t = P.doctorTarget ? `🛡️ คืนนี้คุณปกป้อง <b>${esc(nameOf(P.doctorTarget))}</b>` : '💉 <b>เลือกผู้เล่น 1 คน</b>ที่จะปกป้องคืนนี้ (เลือกตัวเองได้ แต่ห้ามซ้ำคนเดิมจากคืนก่อน)';
+      else t = zz('หมอกำลังออกตรวจหมู่บ้าน...'); break;
     case 'witch':
       if (alive && r === 'witch') {
         if (P.witchDone) t = '🧪 คุณตัดสินใจแล้ว รอรุ่งเช้า...';
@@ -216,14 +266,15 @@ function renderInstruction() {
           if (!P.poisonUsed) btns.push([poisonMode ? '❌ ยกเลิกยาพิษ' : '☠️ ใช้ยาพิษ', 'poison', 'bad']);
           btns.push(['😶 ไม่ทำอะไร', 'skipWitch', 'ghost']);
         }
-      } else t = '😴 แม่มดกำลังปรุงยา...'; break;
+      } else t = zz('แม่มดกำลังปรุงยา...'); break;
     case 'morning': t = '🐓 ไก่ขัน... ทุกคนตื่นขึ้นมา'; break;
     case 'discussion':
       t = '💬 <b>ถกกันเลย!</b> ใครน่าสงสัย? (ถ้าทุกคนกด "พร้อมโหวต" จะเข้าสู่การโหวตทันที)';
+      if (!wideMQ.matches) t += '<br>👉 กดปุ่ม 💬 มุมขวาล่างเพื่อเปิดแชท';
       if (alive && !meReady) btns.push(['✋ พร้อมโหวต', 'ready', 'primary']); break;
     case 'vote':
       if (!alive) t = '👻 ผู้ตายโหวตไม่ได้';
-      else if (P.myVote == null) { t = '🗳️ แตะที่ผู้เล่นเพื่อโหวตขับไล่ (เลือกแล้วเปลี่ยนไม่ได้!)'; btns.push(['⏭️ ข้ามโหวต', 'skipVote', 'ghost']); }
+      else if (P.myVote == null) { t = '🗳️ <b>แตะที่ผู้เล่น</b>เพื่อโหวตขับไล่ (เลือกแล้วเปลี่ยนไม่ได้!)'; btns.push(['⏭️ ข้ามโหวต', 'skipVote', 'ghost']); }
       else t = P.myVote === 'skip' ? 'คุณเลือกข้ามโหวต รอคนอื่น...' : `คุณโหวต <b>${esc(nameOf(P.myVote))}</b> แล้ว รอคนอื่น...`; break;
     case 'voteResult': {
       const skips = Object.entries(S.announce?.votes || {}).filter(([, v]) => v === 'skip').map(([k]) => esc(nameOf(k)));
@@ -235,14 +286,20 @@ function renderInstruction() {
   }
 
   if (pending) btns = [[`✅ ยืนยัน: ${esc(nameOf(pending))}`, 'confirm', 'primary'], ['ยกเลิก', 'cancel', 'ghost']];
-  if (!alive && ph !== 'gameover' && S.currentHunter !== me.id) t = '💀 <b>คุณตายแล้ว</b> — ดูเกมต่อได้ และคุยกับผีตัวอื่นได้<br>' + t;
-  $('instruction').innerHTML = t;
+  if (!alive && ph !== 'gameover' && S.currentHunter !== me.id) {
+    sleep = false;
+    t = '💀 <b>คุณตายแล้ว</b> — ดูเกมต่อได้ และคุยกับผีตัวอื่นได้<br>' + t;
+  }
+  const box = $('instruction');
+  box.className = 'instruction' + (sleep ? ' sleep' : '');
+  box.innerHTML = sleep ? `<div class="zzz">😴</div><div>${t}</div>` : t;
   $('actionButtons').innerHTML = btns.map(([label, act, cls]) => `<button class="btn ${cls || ''}" data-act="${act}">${label}</button>`).join('');
 }
 
 $('actionButtons').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const act = b.dataset.act;
+  snd('click');
   if (act === 'confirm') {
     socket.emit('action', S.phase === 'witch' ? { type: 'poison', target: pending } : { target: pending });
     pending = null; poisonMode = false;
@@ -305,6 +362,7 @@ $('playerGrid').addEventListener('click', (e) => {
   const card = e.target.closest('.pcard'); if (!card || !S) return;
   const p = S.players.find((x) => x.id === card.dataset.id);
   if (!p || !isSelectable(p)) return;
+  snd('click');
   if (S.phase === 'wolves') { socket.emit('action', { target: p.id }); return; } // หมาป่าเปลี่ยนใจได้
   pending = p.id; render();
 });
@@ -326,27 +384,29 @@ function renderPrivate() {
 // ================== Popup บทบาท ==================
 function showRole(animate) {
   const r = S?.me.role; if (!r) return;
-  const R = ROLES[r];
+  const R = ROLES[r], T = TEAMS[R.team];
   $('roleCardBack').innerHTML = roleCard(r, 'big');
   const mates = S.players.filter((p) => p.role === 'werewolf' && p.id !== S.me.id).map((p) => esc(p.name));
-  $('roleText').innerHTML = `<div class="you-are">คุณได้เป็น...</div>
-    <h2>${R.emoji} ${R.name}</h2>
-    <div class="team-badge ${R.team}">${TEAMS[R.team].name}</div>
-    <p><b>หน้าที่:</b> ${R.desc}</p>
-    <p><b>เป้าหมาย:</b> ${TEAMS[R.team].goal}</p>
-    ${r === 'werewolf' && mates.length ? `<p>🐺 เพื่อนหมาป่าของคุณ: <b>${mates.join(', ')}</b></p>` : ''}`;
-  const card = $('flipCard');
+  $('roleText').innerHTML = `
+    <div class="ri-label">คุณได้เป็น...</div>
+    <div class="ri-title">${R.emoji} ${R.name}</div>
+    <div class="team-badge t-${R.team}">${T.icon} ${T.name}</div>
+    <div class="ri-box"><b>🎯 หน้าที่</b><p>${R.desc}</p></div>
+    <div class="ri-box"><b>🏆 เป้าหมาย</b><p>${T.goal}</p></div>
+    ${r === 'werewolf' ? `<div class="ri-box wolf"><b>🐺 เพื่อนหมาป่าของคุณ</b><p>${mates.length ? mates.join(', ') : 'คุณคือหมาป่าตัวเดียว'}</p></div>` : ''}`;
+  const card = $('flipCard'), info = $('roleInfo');
   $('roleOverlay').classList.remove('hidden');
+  $('roleOverlay').scrollTop = 0;
   if (animate) {
-    card.classList.remove('flipped'); $('roleText').classList.remove('show');
-    setTimeout(() => card.classList.add('flipped'), 800);
-    setTimeout(() => $('roleText').classList.add('show'), 1500);
-  } else { card.classList.add('flipped'); $('roleText').classList.add('show'); }
+    card.classList.remove('flipped'); info.classList.remove('show');
+    setTimeout(() => { card.classList.add('flipped'); snd('flip'); }, 700);
+    setTimeout(() => { info.classList.add('show'); snd('reveal', R.team); }, 1500);
+  } else { card.classList.add('flipped'); info.classList.add('show'); }
 }
 $('roleOkBtn').onclick = () => $('roleOverlay').classList.add('hidden');
 $('myRoleBtn').onclick = () => showRole(false);
 
-// ================== Popup ประกาศ (สไตล์ Among Us) ==================
+// ================== Popup ประกาศ ==================
 function showAnnounce() {
   const a = S.announce; if (!a) return;
   let html = '', line = '', sub = '';
@@ -355,7 +415,7 @@ function showAnnounce() {
     if (!a.dead.length) { html = '<div class="sunrise">☀️</div>'; line = 'เช้าแล้ว... เมื่อคืนสงบสุข ไม่มีใครตาย'; }
     else {
       html = '<div class="report">พบศพ!</div><div class="body-row">' + a.dead.map((d) => `<div class="scale2">${crew(d.color, 'dead-body')}</div>`).join('') + '</div>';
-      line = a.dead.map((d) => `${d.name}`).join(' และ ') + ' ถูกพบเป็นศพ 💀';
+      line = a.dead.map((d) => d.name).join(' และ ') + ' ถูกพบเป็นศพ 💀';
       sub = a.dead.map((d) => `${d.name} คือ ${roleTxt(d)}`).join(' • ');
     }
   } else if (a.type === 'vote') {
@@ -374,9 +434,8 @@ function showAnnounce() {
     line = `นายพราน ${a.hunter.name} ยิง ${d.name} ตาย!`;
     sub = `${d.name} คือ ${roleTxt(d)}`;
   }
-  const wl = wolvesLeft();
   $('announceContent').innerHTML = html + `<div class="ann-line" id="annLine"></div><div class="ann-sub" id="annSub"></div>
-    <div class="ann-remain">เหลือหมาป่าอีก ${wl} ตัว</div>`;
+    <div class="ann-remain">🐺 เหลือหมาป่าอีก ${wolvesLeft()} ตัว</div>`;
   $('announceOverlay').classList.remove('hidden');
   typeText($('annLine'), line, 50, () => { $('annSub').textContent = sub; $('annSub').classList.add('show'); });
 }
@@ -385,11 +444,11 @@ function showAnnounce() {
 function showGameOver() {
   const w = S.winner, isHost = S.hostId === S.me.id;
   $('gameOverContent').innerHTML = `
-    <h1 class="win ${w}">${w === 'wolf' ? '🐺 ฝ่ายหมาป่าชนะ!' : '🏡 ฝ่ายชาวบ้านชนะ!'}</h1>
+    <h1 class="win win-${w}">${w === 'wolf' ? '🐺 ฝ่ายหมาป่าชนะ!' : '🏡 ฝ่ายชาวบ้านชนะ!'}</h1>
     <p>${w === 'wolf' ? 'หมาป่ากัดกินหมู่บ้านจนหมดสิ้น...' : 'หมู่บ้านปลอดภัยแล้ว หมาป่าถูกกำจัดหมด!'}</p>
     <div class="final-grid">${S.players.map((p) => `<div class="final ${p.alive ? '' : 'dead'} ${ROLES[p.role].team === w ? 'winner' : ''}">
       ${roleCard(p.role, 'mini')}<div>${esc(p.name)} ${p.alive ? '' : '💀'}</div></div>`).join('')}</div>
-    ${isHost ? '<button class="btn primary" id="restartBtn">🔄 เล่นอีกครั้ง</button>' : '<p class="muted">รอหัวห้องเริ่มรอบใหม่...</p>'}
+    ${isHost ? '<button class="btn primary big" id="restartBtn">🔄 เล่นอีกครั้ง</button>' : '<p class="muted">รอหัวห้องเริ่มรอบใหม่...</p>'}
     <button class="btn ghost small" id="goLeaveBtn">ออกจากห้อง</button>`;
   $('gameOverOverlay').classList.remove('hidden');
   if (isHost) $('restartBtn').onclick = () => socket.emit('restart');
@@ -397,6 +456,21 @@ function showGameOver() {
 }
 
 // ================== แชท ==================
+function setChat(open) {
+  chatOpen = open;
+  $('game').classList.toggle('chat-open', open);
+  if (open) { unread = 0; updateBadge(); }
+  if (S) $('chatFab').classList.toggle('hot', S.phase === 'discussion' && !open);
+}
+function updateBadge() {
+  const b = $('chatBadge');
+  b.textContent = unread > 9 ? '9+' : unread;
+  b.classList.toggle('hidden', !unread);
+}
+$('chatFab').onclick = () => setChat(true);
+$('chatClose').onclick = () => setChat(false);
+$('chatBackdrop').onclick = () => setChat(false);
+
 function chatChannel() {
   if (!S || S.state !== 'playing') return 'all';
   if (!S.me.alive) return 'dead';
@@ -405,8 +479,7 @@ function chatChannel() {
 }
 function renderChatHead() {
   const ch = chatChannel();
-  const label = { all: '💬 แชทหมู่บ้าน', wolf: '🐺 แชทลับหมาป่า', dead: '👻 แชทคนตาย' }[ch] || '🔇 กลางคืน — ห้ามพูด';
-  $('chatHead').textContent = label;
+  $('chatHead').textContent = { all: '💬 แชทหมู่บ้าน', wolf: '🐺 แชทลับหมาป่า', dead: '👻 แชทคนตาย' }[ch] || '🔇 กลางคืน — ห้ามพูด';
   $('chatInput').disabled = !ch;
   $('chatInput').placeholder = ch ? 'พิมพ์ข้อความ...' : 'รอถึงกลางวัน...';
 }
@@ -416,15 +489,24 @@ $('chatForm').onsubmit = (e) => {
   if (!text || !chatChannel()) return;
   socket.emit('chat', text); $('chatInput').value = '';
 };
-function appendChat(el) { const log = $('chatLog'); log.appendChild(el); log.scrollTop = log.scrollHeight; }
+function appendChat(el, countUnread) {
+  const log = $('chatLog'); log.appendChild(el); log.scrollTop = log.scrollHeight;
+  if (countUnread && !wideMQ.matches && !chatOpen) { unread++; updateBadge(); }
+}
 function addChat(m) {
   const d = document.createElement('div');
   d.className = 'msg ch-' + m.channel;
   const tag = m.channel === 'wolf' ? '🐺 ' : m.channel === 'dead' ? '👻 ' : '';
   d.innerHTML = `${tag}<b style="color:${m.color}">${esc(m.name)}:</b> ${esc(m.text)}`;
-  appendChat(d);
+  appendChat(d, true);
 }
-function sysChat(text) { const d = document.createElement('div'); d.className = 'msg sys'; d.textContent = text; appendChat(d); }
+function sysChat(text) { const d = document.createElement('div'); d.className = 'msg sys'; d.textContent = text; appendChat(d, false); }
+
+// ================== ปุ่มเสียง ==================
+function syncSoundBtn() { $('soundBtn').textContent = Sound.isMuted() ? '🔇' : '🔊'; }
+$('soundBtn').onclick = () => { Sound.toggle(); syncSoundBtn(); };
+syncSoundBtn();
+
 // ================== ฉากหลัง: หิ่งห้อย + รูปพื้นหลังจริง (ถ้ามี) ==================
 (function decorateScene() {
   const ff = $('fireflies');

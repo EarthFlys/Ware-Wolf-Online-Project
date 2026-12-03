@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Werewolf Online 🐺</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;800&family=Mitr:wght@300;400;500;600&family=Oswald:wght@600;700&display=swap" rel="stylesheet">
@@ -12,21 +12,21 @@
 
   <!-- ===== ฉากหลัง: หมู่บ้านกลางป่า ===== -->
   <div id="scene" aria-hidden="true">
-    <div class="sky"></div>
-    <div class="stars"></div>
-    <div class="sun"></div>
-    <div class="moon"></div>
-    <div class="clouds"><span></span><span></span><span></span></div>
+    <div class="sc-sky"></div>
+    <div class="sc-stars"></div>
+    <div class="sc-sun"></div>
+    <div class="sc-moon"></div>
+    <div class="sc-clouds"><span></span><span></span><span></span></div>
 
-    <svg class="mountains" viewBox="0 0 1440 320" preserveAspectRatio="none">
+    <svg class="sc-mountains" viewBox="0 0 1440 320" preserveAspectRatio="none">
       <path style="fill:var(--mount)" d="M0 210 L140 120 L260 180 L400 70 L540 170 L660 110 L800 190 L940 80 L1080 160 L1220 100 L1340 170 L1440 120 V320 H0Z"/>
       <path style="fill:var(--mount)" d="M0 260 L180 190 L320 240 L480 170 L640 250 L820 180 L980 240 L1160 175 L1300 235 L1440 200 V320 H0Z"/>
       <path fill="#0b1a14" opacity=".18" d="M0 260 L180 190 L320 240 L480 170 L640 250 L820 180 L980 240 L1160 175 L1300 235 L1440 200 V320 H0Z"/>
     </svg>
 
-    <div class="trees trees-far"></div>
+    <div class="sc-trees sc-far"></div>
 
-    <svg class="village" viewBox="0 0 1440 240" preserveAspectRatio="xMidYMax slice">
+    <svg class="sc-village" viewBox="0 0 1440 240" preserveAspectRatio="xMidYMax slice">
       <defs>
         <symbol id="house" viewBox="0 0 120 110">
           <rect x="78" y="12" width="12" height="28" style="fill:var(--roof)"/>
@@ -60,11 +60,11 @@
       <use href="#house" x="1230" y="146" width="80" height="74"/>
     </svg>
 
-    <div class="trees trees-near left"></div>
-    <div class="trees trees-near right"></div>
-    <div class="fog"></div>
-    <div class="fireflies" id="fireflies"></div>
-    <div class="vignette"></div>
+    <div class="sc-trees sc-near sc-left"></div>
+    <div class="sc-trees sc-near sc-right"></div>
+    <div class="sc-fog"></div>
+    <div class="sc-fireflies" id="fireflies"></div>
+    <div class="sc-vignette"></div>
   </div>
 
   <!-- ===== หน้าแรก ===== -->
@@ -74,13 +74,14 @@
       <h1 class="logo">Werewolf<span>ONLINE</span></h1>
       <p class="tag">— หมู่บ้านนี้... มีหมาป่าซ่อนอยู่ —</p>
       <input id="nameInput" maxlength="12" placeholder="ชื่อของคุณ">
-      <button id="createBtn" class="btn primary">🔥 สร้างห้องใหม่</button>
+      <button id="createBtn" class="btn primary big">🔥 สร้างห้องใหม่</button>
       <div class="or">— หรือเข้าห้องเพื่อน —</div>
       <div class="row">
         <input id="codeInput" maxlength="5" placeholder="รหัสห้อง">
         <button id="joinBtn" class="btn">เข้าร่วม</button>
       </div>
       <p id="homeError" class="error"></p>
+      <p class="hint">🔊 เกมนี้มีเสียงประกอบ แนะนำให้เปิดเสียง</p>
     </div>
   </section>
 
@@ -93,7 +94,7 @@
       <div id="lobbyPlayers" class="lobby-players"></div>
       <h3 class="deco">บทบาทในเกมนี้</h3>
       <div id="setupPreview" class="setup-preview"></div>
-      <button id="startBtn" class="btn primary">🌕 เริ่มเกม</button>
+      <button id="startBtn" class="btn primary big">🌕 เริ่มเกม</button>
       <p id="waitHost" class="muted">รอหัวห้องเริ่มเกม...</p>
       <button id="leaveBtn" class="btn ghost small">ออกจากห้อง</button>
     </div>
@@ -102,26 +103,28 @@
   <!-- ===== หน้าเกม ===== -->
   <section id="game" class="screen">
     <header class="topbar">
+      <div class="phase-icon" id="phaseIcon">🌙</div>
       <div class="phase-info">
         <div id="phaseTitle"></div>
-        <div id="dayLabel" class="muted"></div>
+        <div id="dayLabel"></div>
       </div>
       <div class="timer" id="timerBox">
-        <span class="hourglass">⏳</span>
         <span id="timerText">-</span>
         <div class="timer-bar"><div id="timerFill"></div></div>
       </div>
-      <button id="myRoleBtn" class="btn small">🃏 บทบาทของฉัน</button>
+      <button id="myRoleBtn" class="btn small">🃏 <span class="hide-sm">บทบาทของฉัน</span></button>
     </header>
+
     <div class="game-body">
       <main>
+        <div id="turnBanner" class="turn-banner hidden">⚡ ถึงตาคุณแล้ว!</div>
         <div id="instruction" class="instruction"></div>
         <div id="actionButtons" class="action-buttons"></div>
         <div id="playerGrid" class="player-grid"></div>
         <div id="privateInfo" class="private-info"></div>
       </main>
-      <aside class="chat">
-        <div class="chat-head" id="chatHead">💬 แชท</div>
+      <aside class="chat" id="chatPanel">
+        <div class="chat-head"><span id="chatHead">💬 แชท</span><button id="chatClose" class="chat-close">✕</button></div>
         <div id="chatLog" class="chat-log"></div>
         <form id="chatForm">
           <input id="chatInput" maxlength="200" placeholder="พิมพ์ข้อความ..." autocomplete="off">
@@ -129,41 +132,50 @@
         </form>
       </aside>
     </div>
+
+    <div id="chatBackdrop" class="chat-backdrop"></div>
+    <button id="chatFab" class="chat-fab">💬<span id="chatBadge" class="badge hidden">0</span></button>
   </section>
 
   <!-- ===== POPUP: เปิดการ์ดบทบาท ===== -->
   <div id="roleOverlay" class="overlay hidden">
-    <div class="flip-card" id="flipCard">
-      <div class="flip-inner">
-        <div class="flip-front">
-          <div class="card-back"><div class="cb-frame">
-            <div class="cb-banner">WEREWOLF</div>
-            <div class="cb-moon"></div>
-            <div class="cb-wolf">🐺</div>
-            <div class="cb-foot">ONLINE</div>
-          </div></div>
+    <div class="ov-box role-reveal">
+      <div class="flip-card" id="flipCard">
+        <div class="flip-inner">
+          <div class="flip-front">
+            <div class="card-back"><div class="cb-frame">
+              <div class="cb-banner">WEREWOLF</div>
+              <div class="cb-moon"></div>
+              <div class="cb-wolf">🐺</div>
+              <div class="cb-foot">ONLINE</div>
+            </div></div>
+          </div>
+          <div class="flip-back" id="roleCardBack"></div>
         </div>
-        <div class="flip-back" id="roleCardBack"></div>
+      </div>
+      <div class="role-info" id="roleInfo">
+        <div id="roleText"></div>
+        <button id="roleOkBtn" class="btn primary big">เข้าใจแล้ว 👍</button>
       </div>
     </div>
-    <div id="roleText" class="role-text"></div>
-    <button id="roleOkBtn" class="btn primary">เข้าใจแล้ว 👍</button>
   </div>
 
   <!-- ===== POPUP: ประกาศ ===== -->
   <div id="announceOverlay" class="overlay space hidden">
     <div class="space-stars"></div>
-    <div id="announceContent" class="announce-content"></div>
+    <div id="announceContent" class="ov-box announce-content"></div>
   </div>
 
   <!-- ===== POPUP: จบเกม ===== -->
   <div id="gameOverOverlay" class="overlay hidden">
-    <div id="gameOverContent" class="panel wide"></div>
+    <div id="gameOverContent" class="ov-box panel wide"></div>
   </div>
 
+  <button id="soundBtn" class="sound-btn" title="เปิด/ปิดเสียง">🔊</button>
   <div id="toast" class="toast"></div>
 
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="sound.js"></script>
   <script src="client.js"></script>
 </body>
 </html>
