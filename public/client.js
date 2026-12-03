@@ -1,4 +1,8 @@
-const socket = io();
+const SERVER_URL = location.hostname === 'localhost'
+  ? 'http://localhost:3000'
+  : 'https://ware-wolf-online-project.onrender.com'; // ← ใส่ลิงก์ Render ของคุณ
+const socket = io(SERVER_URL, { transports: ['websocket', 'polling'] });
+
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
